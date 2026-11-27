@@ -159,6 +159,69 @@ var store={get:function(k,d){try{var v=localStorage.getItem(k);return v===null?d
 var best=parseInt(store.get('assaltoZombi.best','0'),10)||0;
 var bestLevel=parseInt(store.get('assaltoZombi.bestLevel','0'),10)||0;
 var aimAssist=store.get('assaltoZombi.assist','1')==='1';
+var SET_KEY='assaltoZombi.set';
+function loadSettings(){try{var r=store.get(SET_KEY,null);if(!r)return {fps:false};var d=JSON.parse(r);return {fps:!!(d&&d.fps)};}catch(e){return {fps:false};}}
+function writeSettings(){store.set(SET_KEY,JSON.stringify({fps:!!showFps}));}
+var showFps=loadSettings().fps;
+function setShowFps(v){showFps=!!v;writeSettings();fpsReset();}
+// campionamento FPS a basso costo: accantona i dt, aggiorna il testo poche volte al secondo
+var fpsAcc=0,fpsN=0,fpsMinB=1e9,fpsPeakB=0,fpsWin=[],fpsSmooth=0,fpsMin5=0,fpsAvgMs=0,fpsHz=0,fpsZn=0,fpsBn=0,fpsPn=0,fpsText='',fpsLines=null,fpsCol='#7dff7d',fpsNext=0,fpsHold=0,fpsBox=null;
+function fpsReset(){fpsAcc=0;fpsN=0;fpsMinB=1e9;fpsPeakB=0;fpsWin.length=0;fpsSmooth=0;fpsMin5=0;fpsAvgMs=0;fpsHz=0;fpsZn=0;fpsBn=0;fpsPn=0;fpsText='…';fpsLines=null;fpsCol='#7dff7d';fpsNext=0;fpsHold=0;fpsBox=null;}
+function fpsGuessHz(peak){var c=[60,90,120,144,165,240],i,best=60,bd=1e9;for(i=0;i<c.length;i++){var d=c[i]-peak;if(d>=-c[i]*0.12&&d<bd){bd=Math.abs(d);best=c[i];}}return best;}
+function tickFps(now,dt){
+  if(!showFps||(state!=='playing'&&state!=='paused'&&state!=='dead'))return;
+  if(now<fpsHold)return;
+  if(!(dt>0)||dt>0.25)return;
+  fpsAcc+=dt;fpsN++;if(dt<fpsMinB)fpsMinB=dt;var inst=1/dt;if(inst>fpsPeakB)fpsPeakB=inst;
+  if(now<fpsNext)return;
+  var span=fpsAcc||0.001,avg=fpsN/span,minB=1/Math.max(fpsMinB,1e-4);
+  fpsWin.push({t:now,avg:avg,min:minB,peak:fpsPeakB,ms:1000*span/Math.max(1,fpsN)});
+  while(fpsWin.length&&now-fpsWin[0].t>5000)fpsWin.shift();
+  fpsSmooth=avg;fpsAvgMs=1000*span/Math.max(1,fpsN);
+  var mn=minB,pk=fpsPeakB,i;for(i=0;i<fpsWin.length;i++){if(fpsWin[i].min<mn)mn=fpsWin[i].min;if(fpsWin[i].peak>pk)pk=fpsWin[i].peak;}
+  fpsMin5=mn;fpsHz=fpsGuessHz(pk);
+  var pn=0,zn=0;for(i=0;i<PMAX;i++)if(parts[i]&&parts[i].a)pn++;for(i=0;i<zombies.length;i++)if(!zombies[i].dead)zn++;
+  fpsZn=zn;fpsBn=bullets.length;fpsPn=pn;
+  fpsCol=fpsSmooth>=55?'#7dff7d':fpsSmooth>=30?'#ffd056':'#ff5a4a';
+  fpsLines=[Math.round(fpsSmooth)+' FPS','min '+Math.round(fpsMin5),fpsAvgMs.toFixed(1)+' ms',fpsHz+' Hz','Z '+zn,'B '+fpsBn,'P '+pn];
+  fpsText=fpsLines.join('\n');
+  fpsAcc=0;fpsN=0;fpsMinB=1e9;fpsPeakB=0;fpsNext=now+250;
+}
+function drawFps(){
+  if(!showFps||(state!=='playing'&&state!=='paused'&&state!=='dead'))return;
+  if(!fpsLines||!fpsLines.length)return;
+  var c=ctx,u=uiS,L=safe.l+10,T=safe.t+10,R=W-safe.r-10,narrow=W/u<600;
+  var pw=Math.round(172*u),ph=Math.round((narrow?80:58)*u);
+  var rw=Math.round(158*u),rh=Math.round(80*u),rx=R-rw;
+  var gap=3,left=Math.max(L+pw+gap,safe.l+4),right=Math.min(rx-gap,W-safe.r-4);
+  if(right-left<16){left=Math.max(L+pw+2,safe.l+2);right=Math.min(rx-2,W-safe.r-2);}
+  var avail=Math.max(12,right-left);
+  var fs=Math.round(9*u),lh=Math.round(11*u),padX=3*u,padY=2.5*u;
+  c.textAlign='center';c.textBaseline='middle';
+  function maxW(){var m=0,i;c.font='700 '+fs+'px '+FONT;for(i=0;i<fpsLines.length;i++){var tw=c.measureText(fpsLines[i]).width;if(tw>m)m=tw;}return m;}
+  var tw=maxW(),w=tw+padX*2;
+  while(w>avail&&fs>7){fs--;lh=Math.max(9,lh-1);padX=Math.max(2,padX-0.4);c.font='700 '+fs+'px '+FONT;tw=maxW();w=tw+padX*2;}
+  w=Math.min(Math.max(w,Math.round(28*u)),avail);
+  var x=clamp((left+right)/2-w/2,left,right-w);
+  var colH=padY*2+lh*fpsLines.length,y0=T;
+  if(!narrow){
+    var midL=W/2-Math.round(250*u)/2,midR=W/2+Math.round(250*u)/2;
+    if(!(x+w<=midL-gap||x>=midR+gap)) y0=T+Math.round(54*u)+gap;
+  }
+  y0=Math.max(y0,safe.t+4);
+  fpsBox={x:x,y:y0,w:w,h:colH,L:L,T:T,pw:pw,ph:ph,rx:rx,rw:rw,rh:rh};
+  var rad=Math.min(6*u,w/2,colH/2);
+  c.globalAlpha=0.9;rr(c,x,y0,w,colH,rad);c.fillStyle='rgba(0,0,0,.62)';c.fill();
+  c.strokeStyle=fpsCol;c.lineWidth=1.1;c.stroke();c.globalAlpha=1;
+  var i,cx=x+w/2,cy=y0+padY+lh/2;
+  for(i=0;i<fpsLines.length;i++){
+    c.font=(i===0?'700 ':'600 ')+fs+'px '+FONT;
+    var col=i===0?fpsCol:'#e8e2d4';
+    c.fillStyle='rgba(0,0,0,.75)';c.fillText(fpsLines[i],cx+0.7,cy+0.7);
+    c.fillStyle=col;c.fillText(fpsLines[i],cx,cy);
+    cy+=lh;
+  }
+}
 
 // glow sprites (pre-rendered once, no per-frame gradients)
 function makeGlow(r,g,b){var c=document.createElement('canvas');c.width=c.height=64;var x=c.getContext('2d');
@@ -946,7 +1009,7 @@ function startStage(idx){
   if(stainEnt&&circleHits(stainEnt.x,stainEnt.y,22)){var ssp=freeSpotNear(stainEnt.x,stainEnt.y,40,160);stainEnt.x=ssp[0];stainEnt.y=ssp[1];}
   setupDoc(idx);
   startStageWave(1);
-  state='playing';setMode(inputMode);last=performance.now();writeSave();
+  state='playing';setMode(inputMode);last=performance.now();fpsReset();fpsHold=last+500;writeSave();
   if(stainEnt)showMsg('Macchia di sangue: '+fmt(stainEnt.amount)+' anime','#ff7070');
   try{cv.focus({preventScroll:true});}catch(e){}
 }
@@ -1042,7 +1105,7 @@ function bossSlam(z){explode(z.x,z.y,{rocket:true,radius:175,pDmg:z.dmg*0.8,noZ:
 function remaining(){var c=wave.queue.length;for(var i=0;i<zombies.length;i++)if(!zombies[i].dead)c++;return c;}
 
 function pauseGame(){if(state!=='playing')return;state='paused';releaseAll();showOverlay('pause');}
-function resumeGame(){if(state!=='paused')return;hideOverlay();state='playing';setMode(inputMode);last=performance.now();initAudio();}
+function resumeGame(){if(state!=='paused')return;hideOverlay();state='playing';setMode(inputMode);last=performance.now();fpsHold=last+300;initAudio();}
 function toTitle(){state='title';releaseAll();setupAttract();showOverlay('title');setMode(inputMode);}
 function killPlayer(){
   var p=player;p.alive=false;state='dead';deadT=1.4;releaseAll();setMode(inputMode);
@@ -1237,7 +1300,7 @@ function showOverlay(mode,newBest){
   }else if(mode==='pause'){
     h='<div class="panel"><h2>PAUSA</h2><div class="btns" style="flex-direction:column;align-items:center">'+
       '<button id="bRes" class="red">▶ Riprendi</button><button id="bAs">Mira assistita: '+(aimAssist?'SÌ':'NO')+'</button>'+
-      '<button id="bAu">Audio: '+(soundOn?'SÌ':'NO')+'</button>'+(fsSupported()?'<button id="bFs">⤢ Schermo intero</button>':'')+'<button id="bAbb">🔥 Abbandona tappa</button></div><p class="alt" style="margin-top:.6em">Abbandonando torni al falò e tieni le anime.</p></div>';
+      '<button id="bAu">Audio: '+(soundOn?'SÌ':'NO')+'</button><button id="bFp">Mostra FPS: '+(showFps?'SÌ':'NO')+'</button>'+(fsSupported()?'<button id="bFs">⤢ Schermo intero</button>':'')+'<button id="bAbb">🔥 Abbandona tappa</button></div><p class="alt" style="margin-top:.6em">Abbandonando torni al falò e tieni le anime.</p></div>';
   }else if(mode==='over'){
     var ld=lastDeath||{stage:0,amount:0,lostOld:0,wave:0,total:0,kills:0};
     h='<div class="panel"><h2>SEI MORTO</h2>'+
@@ -1267,6 +1330,7 @@ function showOverlay(mode,newBest){
   bind('bFs',goFullscreen);bind('bRes',resumeGame);bind('bMenu',toTitle);bind('bAbb',abandonStage);
   bind('bAs',function(){aimAssist=!aimAssist;store.set('assaltoZombi.assist',aimAssist?'1':'0');this.textContent='Mira assistita: '+(aimAssist?'SÌ':'NO');});
   bind('bAu',function(){soundOn=!soundOn;store.set('assaltoZombi.audio',soundOn?'1':'0');this.textContent='Audio: '+(soundOn?'SÌ':'NO');initAudio();});
+  bind('bFp',function(){setShowFps(!showFps);this.textContent='Mostra FPS: '+(showFps?'SÌ':'NO');});
 }
 function victoryLore(lc){var S=STAGES[lc.stage],h='',i;if(!S)return '';
   var bl=S.bossLines||[];h+='<div class="lore">';
@@ -1325,7 +1389,7 @@ function hubHTML(){
   }else{
     h+='<div class="row"><div class="ri"><b>Personaggio · Livello '+L+'</b><small>Vigore '+sv.stats.vig+' · Resistenza '+sv.stats.res+' · Forza '+sv.stats.frz+' · Destrezza '+sv.stats.des+' · Fortuna '+sv.stats.fort+'</small>'+
       '<small class="fx">Tappe completate '+sv.cleared+'/'+STAGES.length+' · Boss uccisi '+sv.bosses+' · Zombi uccisi '+fmt(sv.kills)+' · Morti '+sv.deaths+' · Anime raccolte '+fmt(sv.animeTot)+'</small></div></div>';
-    h+='<div class="row"><div class="ri"><b>Opzioni</b></div><button type="button" data-act="assist">Mira assistita: '+(aimAssist?'SÌ':'NO')+'</button><button type="button" data-act="audio">Audio: '+(soundOn?'SÌ':'NO')+'</button></div>';
+    h+='<div class="row"><div class="ri"><b>Opzioni</b></div><button type="button" data-act="assist">Mira assistita: '+(aimAssist?'SÌ':'NO')+'</button><button type="button" data-act="audio">Audio: '+(soundOn?'SÌ':'NO')+'</button><button type="button" data-act="fps">Mostra FPS: '+(showFps?'SÌ':'NO')+'</button></div>';
     if(!storePersist)h+='<div class="row savebox"><div class="ri"><b>Salvataggi non conservati</b><small>Questo browser (o l\'anteprima del file) cancella i progressi alla chiusura. Esporta il codice e tieni una copia, oppure apri il gioco da un indirizzo web.</small></div></div>';
     h+='<div class="row span"><div class="ri"><b>Salvataggio</b><small>Esporta un codice da conservare. Importalo per riprendere il personaggio su un altro dispositivo o dopo un reset.</small></div>'+
       '<button type="button" data-act="export">Esporta salvataggio</button><button type="button" data-act="import">Importa salvataggio</button></div>';
@@ -1363,6 +1427,7 @@ function hubAct(act){
   else if(k==='newchar'){showOverlay('confirm');return;}
   else if(k==='assist'){aimAssist=!aimAssist;store.set('assaltoZombi.assist',aimAssist?'1':'0');}
   else if(k==='audio'){soundOn=!soundOn;store.set('assaltoZombi.audio',soundOn?'1':'0');initAudio();}
+  else if(k==='fps'){setShowFps(!showFps);}
   else if(k==='export'){hubSaveMode='export';hubSaveCode=exportSaveCode(save);hubSaveErr='';hubSaveNote='';hubImportDraft=null;hubConfirm=false;}
   else if(k==='import'){hubSaveMode='import';hubSaveCode='';hubSaveErr='';hubSaveNote='';hubImportDraft=null;hubConfirm=false;}
   else if(k==='saveclose'){hubSaveMode='';hubSaveCode='';hubSaveErr='';hubSaveNote='';hubImportDraft=null;}
@@ -2323,6 +2388,7 @@ function render(){
     if(hurtFlash>0){c.globalAlpha=Math.min(0.22,hurtFlash*0.7);c.fillStyle='#c00000';c.fillRect(0,0,W,H);c.globalAlpha=1;}
     drawIndicators();
     drawHUD();
+    drawFps();
     if(state==='playing')drawTouch();
     if(state==='playing'&&inputMode==='mouse'&&mouse.has)drawCrosshair();
   }
@@ -2453,16 +2519,16 @@ function drawTouch(){
 var last=performance.now();
 function frame(now){
   requestAnimationFrame(frame);
-  var dt=(now-last)/1000;last=now;if(!(dt>0))dt=0;if(dt>0.05)dt=0.05;
+  var dt=(now-last)/1000;last=now;if(showFps)tickFps(now,dt);if(!(dt>0))dt=0;if(dt>0.05)dt=0.05;
   try{update(dt);render();}catch(err){console.error(err&&err.stack||err);}
 }
 function nearestAng(){var b=null,bd=1e9;for(var i=0;i<zombies.length;i++){var z=zombies[i],d=Math.hypot(z.x-player.x,z.y-player.y);if(d<bd){bd=d;b=z;}}return b?[Math.atan2(b.y-player.y,b.x-player.x),bd]:null;}
 // read-only snapshot used by automated tests
-window.__az={exportSaveCode:exportSaveCode,parseSaveCode:parseSaveCode,sanitizeSave:sanitizeSave,applyImportedSave:applyImportedSave,renderHeroineCloseup:renderHeroineCloseup,drawYuliaPortrait:drawYuliaPortrait,saveSummary:saveSummary,storePersist:function(){return storePersist;}};
+window.__az={exportSaveCode:exportSaveCode,parseSaveCode:parseSaveCode,sanitizeSave:sanitizeSave,applyImportedSave:applyImportedSave,renderHeroineCloseup:renderHeroineCloseup,drawYuliaPortrait:drawYuliaPortrait,saveSummary:saveSummary,storePersist:function(){return storePersist;},setShowFps:setShowFps,showFps:function(){return showFps;},fpsInfo:function(){return {on:showFps,fps:fpsSmooth,min:fpsMin5,ms:fpsAvgMs,hz:fpsHz,z:fpsZn,b:fpsBn,p:fpsPn,text:fpsText,lines:fpsLines,col:fpsCol,box:fpsBox};}};
 window.__assaltoZombi=function(){return {state:state,ovMode:ovMode,stage:curStage,wave:wave.n,waveIdx:wave.idx,waveTotal:wave.total,isBoss:!!wave.isBoss,phase:wave.phase,zombies:zombies.length,bosses:zombies.filter(function(z){return z.T.boss&&!z.dead;}).map(function(z){return z.type;}),
   bullets:bullets.length,kills:kills,hp:player.hp,maxHp:player.maxHp,alive:player.alive,x:player.x,y:player.y,ang:player.ang,shots:shots,mode:inputMode,weapon:player.wi,weaponName:WEAPONS[player.wi]?WEAPONS[player.wi].name:'',nWeapons:WEAPONS.length,unlocked:player.ws.map(function(w){return!!w.un;}),
   mag:player.ws[player.wi]?player.ws[player.wi].mag:0,reloading:player.reloadT>0,run:run?{dmg:run.dmgMul,rate:run.rateMul,speed:run.speedMul,armor:run.armor}:null,W:W,H:H,zoom:zoom,
-  anime:save?save.anime:0,runAnime:runAnime,charLevel:charLevel(),flasks:flasks,hubTab:hubTab,storePersist:storePersist,hubSaveMode:hubSaveMode,stainEnt:stainEnt?{x:stainEnt.x,y:stainEnt.y,amount:stainEnt.amount}:null,save:save?JSON.parse(JSON.stringify(save)):null,
+  anime:save?save.anime:0,runAnime:runAnime,charLevel:charLevel(),flasks:flasks,hubTab:hubTab,storePersist:storePersist,hubSaveMode:hubSaveMode,showFps:showFps,fps:showFps?{fps:fpsSmooth,min:fpsMin5,ms:fpsAvgMs,hz:fpsHz,z:fpsZn,b:fpsBn,p:fpsPn,text:fpsText,box:fpsBox}:null,stainEnt:stainEnt?{x:stainEnt.x,y:stainEnt.y,amount:stainEnt.amount}:null,save:save?JSON.parse(JSON.stringify(save)):null,
   near:nearestAng(),vis:zombies.filter(function(z){return inView(z.x,z.y,-10);}).length,booms:boomRings.length,boomT:boomT,btns:{pause:[btns.pause.x,btns.pause.y,btns.pause.r],reload:[btns.reload.x,btns.reload.y,btns.reload.r],weapon:[btns.weapon.x,btns.weapon.y,btns.weapon.r],heal:[btns.heal.x,btns.heal.y,btns.heal.r]},parts:parts.filter(function(p){return p.a;}).length,theme:theme,nObs:obstacles.length,spawnPt:[spawnPt.x,spawnPt.y],cp:cp?{x:cp.x,y:cp.y,timer:cp.timer,tele:cp.tele,pumps:cp.pumps.map(function(o){return o.hp>0;}),dead:cp.dead.length,puddles:puddles.length,spawned:cp.spawned||0,stunned:cp.stunned||0,healing:cp.healing,medkit:!!(cp.medkit&&pickups.indexOf(cp.medkit)>=0),drums:obstacles.filter(function(o){return o.t==='drum';}).length,warn:!!cp.teleOn,train:cp.train?{x:cp.train.x,y:cp.train.y,h:cp.train.h,dir:cp.train.dir,i:cp.train.i}:null,trainKills:cp.trainKills||0,tracks:cp.tracks?cp.tracks.map(function(t){return[t.x,t.y,t.w,t.h,t.dir];}):[]}:null};};
 
 save=loadSave();scoreStr=fmt(save?save.anime:0);

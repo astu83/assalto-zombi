@@ -57,8 +57,9 @@ html,body{margin:0;padding:0;background:#0b0b0a;height:100%;overflow:hidden;font
 .end-actions{display:flex;flex-direction:column;gap:8px;}
 .end-actions button{pointer-events:auto;font-family:inherit;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#e6e2d6;background:rgba(8,8,6,.72);border:1px solid rgba(186,182,166,.35);padding:12px 14px;cursor:pointer;}
 .end-actions button:active{border-color:#c8c4b4;}
-#prompt{position:absolute;left:50%;bottom:250px;transform:translateX(-50%);font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:#e8e4d8;text-shadow:0 1px 8px #000;opacity:0;transition:opacity .15s;white-space:nowrap;pointer-events:none;border:1px solid rgba(200,196,180,.3);background:rgba(6,6,5,.55);padding:6px 10px;}
+#prompt{position:absolute;left:50%;bottom:248px;transform:translateX(-50%);z-index:9;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#f2eee0;text-shadow:0 1px 8px #000;opacity:0;transition:opacity .15s;white-space:normal;text-align:center;max-width:86vw;pointer-events:none;border:1px solid rgba(232,208,128,.65);background:rgba(8,8,6,.82);padding:8px 12px;}
 #prompt.show{opacity:1;}
+#prompt.locked{border-color:#c44a3a;color:#f0c8c0;}
 #roomTag{position:absolute;left:50%;top:150px;transform:translateX(-50%);font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:#c8c4b4;text-shadow:0 1px 8px #000;opacity:0;pointer-events:none;transition:opacity .3s;}
 #roomTag.show{opacity:1;}
 #killFlash{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,rgba(120,0,0,0) 40%,rgba(80,0,0,.45) 100%);opacity:0;}
@@ -1436,11 +1437,16 @@ function showRoomTag(txt){
   clearTimeout(showRoomTag._t);
   showRoomTag._t=setTimeout(()=>el.classList.remove('show'), 1800);
 }
-function setPrompt(txt){
+function setPrompt(txt, kind){
   const el=document.getElementById('prompt');
   if(!el)return;
-  if(txt){el.textContent=txt;el.classList.add('show');}
-  else el.classList.remove('show');
+  if(txt){
+    el.textContent=txt;
+    el.classList.add('show');
+    el.classList.toggle('locked', kind==='locked');
+  }else{
+    el.classList.remove('show','locked');
+  }
 }
 
 
@@ -1886,7 +1892,14 @@ function makeDoorVisual(d){
     g.drawRect(-d.w/2+3,-d.h/2+4,d.w-6,d.h/2-6);
     g.drawRect(-d.w/2+3,2,d.w-6,d.h/2-6);g.endFill();
   }
-  c.addChild(g); d.spr=c; d.g=g; d.horiz=horiz;
+  const cue=new PIXI.Graphics();
+  const lock=new PIXI.Graphics();
+  lock.lineStyle(2.2,0xc8a050,1);
+  lock.drawCircle(0,-7,6);
+  lock.beginFill(0xc8a050);lock.drawRoundedRect(-8,-4,16,14,2);lock.endFill();
+  lock.beginFill(0x2a2018);lock.drawCircle(0,2,2.2);lock.endFill();
+  lock.visible=!!d.locked && !d.side;
+  c.addChild(g,cue,lock); d.spr=c; d.g=g; d.horiz=horiz; d.cue=cue; d.lockSpr=lock;
   doorLayer.addChild(c);
 }
 function setDoorOpen(d,burst){
@@ -1906,24 +1919,66 @@ function setDoorOpen(d,burst){
   }
   if(burst){for(let i=0;i<6;i++) emit('smoke',cx,cy,rand(-40,40),rand(-40,40),0.5,1.2,{grav:-20,fade:true});}
 }
-function nearestKickableDoor(){
+const KICK_RANGE=220;
+const PROMPT_RANGE=300;
+function doorClearance(d,x,y){
+  const qx=clamp(x,d.x,d.x+d.w), qy=clamp(y,d.y,d.y+d.h);
+  return Math.hypot(x-qx,y-qy);
+}
+function nearestKickableDoor(range){
   if(!player)return null;
-  let best=null,bd=70;
+  let best=null,bd=range==null?KICK_RANGE:range;
   for(const d of doors){
     if(d.open||d.side)continue;
-    const cx=d.x+d.w/2, cy=d.y+d.h/2;
-    const dist=Math.hypot(player.x-cx,player.y-cy);
+    const dist=doorClearance(d,player.x,player.y);
     if(dist<bd){bd=dist;best=d;}
   }
   return best;
 }
+function flashDoor(d){
+  if(!d||!d.spr)return;
+  d.spr.alpha=1;
+  const base=d.spr.tint||0xffffff;
+  d.spr.tint=0xff6a5a;
+  setTimeout(()=>{ if(d.spr) d.spr.tint=base; }, 180);
+}
+function updateDoorCues(){
+  const focus=player?nearestKickableDoor(PROMPT_RANGE):null;
+  for(const d of doors){
+    if(!d.spr) continue;
+    if(d.lockSpr) d.lockSpr.visible=!(!d.open && d.locked && !d.side);
+    if(d.cue){
+      d.cue.clear();
+      if(d.open){ d.spr.tint=0xffffff; continue; }
+      if(d.locked){
+        d.spr.tint=focus===d?0xffb0a8:0xffd0c8;
+        if(focus===d){
+          d.cue.lineStyle(3,0xc44a3a,0.95);
+          d.cue.drawRect(-d.w/2-5,-d.h/2-5,d.w+10,d.h+10);
+        }
+      }else{
+        d.spr.tint=0xffffff;
+        if(focus===d){
+          const pulse=0.45+0.55*Math.sin((tRun||0)*8);
+          d.cue.lineStyle(3,0xe8d080,pulse);
+          d.cue.drawRect(-d.w/2-6,-d.h/2-6,d.w+12,d.h+12);
+        }
+      }
+    }
+  }
+}
 function tryKickDoor(){
-  const d=nearestKickableDoor();
+  const d=nearestKickableDoor(KICK_RANGE);
   if(!d)return false;
-  if(d.locked){ shake(3); setPrompt('BLOCCATO'); return true; }
+  if(d.locked){
+    shake(3);
+    flashDoor(d);
+    setPrompt('Elimina gli orsetti per aprire','locked');
+    return 'locked';
+  }
   setDoorOpen(d,false);
   setPrompt('');
-  return true;
+  return 'opened';
 }
 function startEncounter(room){
   if(!room||room._started)return;
@@ -1981,7 +2036,8 @@ function checkRoomClear(){
   checkpoint={x:player.x,y:player.y,room:currentRoom.id,kits,hp:Math.max(player.hp,40)};
   if(currentRoom.doorOut){
     const d=doorById(currentRoom.doorOut);
-    if(d) d.locked=false;
+    if(d){ d.locked=false; if(d.lockSpr) d.lockSpr.visible=false; }
+    setPrompt('SCATTO per sfondare');
   }
   if(currentRoom.climax){ endGame(true); return; }
   showRoomTag('AREA CHIARA');
@@ -1993,9 +2049,10 @@ function enterRoomsTick(){
     // only start if we entered through/after opening doorIn, or first room
     if(!r.doorIn || (doorById(r.doorIn)&&doorById(r.doorIn).open)) startEncounter(r);
   }
-  // kick prompt
-  const d=nearestKickableDoor();
-  if(d) setPrompt(d.locked?'BLOCCATO — PULISCI LA STANZA':'SCATTO PER APRIRE');
+  // kick prompt + door highlight
+  updateDoorCues();
+  const d=nearestKickableDoor(PROMPT_RANGE);
+  if(d) setPrompt(d.locked?'Elimina gli orsetti per aprire':'SCATTO per sfondare', d.locked?'locked':null);
   else setPrompt('');
 }
 
@@ -2123,8 +2180,9 @@ function killBear(b,dir){
 }
 function tryDash(){
   if(!player||player.dead||player.dashCd>0||player.dashT>0)return;
-  // kick a door if close
-  if(tryKickDoor() && nearestKickableDoor()==null){ /* opened */ }
+  // kick a nearby door regardless of aim; don't burn the dash on a locked door
+  const kick=tryKickDoor();
+  if(kick==='locked') return;
   let a=player.ang;
   const mx=sticks.move.dx,my=sticks.move.dy;
   if(Math.hypot(mx,my)>0.2)a=Math.atan2(my,mx);
@@ -2485,13 +2543,13 @@ function director(dt){
   const tgt=nearestBear();
   let mx=0,my=-0.7;
   // kick nearby door
-  const d=nearestKickableDoor();
+  const d=nearestKickableDoor(KICK_RANGE);
   if(d && !d.locked && !d.open){
     const cx=d.x+d.w/2, cy=d.y+d.h/2;
     const a=Math.atan2(cy-player.y,cx-player.x);
     player.ang=a;
     mx=Math.cos(a); my=Math.sin(a);
-    if(Math.hypot(player.x-cx,player.y-cy)<64) tryDash();
+    if(doorClearance(d,player.x,player.y)<KICK_RANGE) tryDash();
   } else if(tgt){
     const a=Math.atan2(tgt.y-player.y,tgt.x-player.x);
     player.ang=a;player.face=Math.cos(a)<0?-1:1;
@@ -2616,9 +2674,23 @@ function bindInput(){
     }
   }
   hook(mv,sticks.move,false);hook(aim,sticks.aim,true);
-  document.getElementById('btnDash').addEventListener('click',()=>{auto=false;demoTour=false;tryDash();});
-  document.getElementById('btnHeal').addEventListener('click',()=>{tryHeal();});
-  document.getElementById('btnPause').addEventListener('click',()=>{if(mode==='play'){paused=!paused;showRoomTag(paused?'PAUSA':'');}});
+  function bindAct(el,fn){
+    if(!el)return;
+    let fromPointer=false;
+    const go=e=>{
+      if(e&&e.cancelable&&e.preventDefault) e.preventDefault();
+      if(e&&e.type==='click'&&fromPointer){fromPointer=false;return;}
+      if(e&&(e.type==='pointerdown'||e.type==='touchstart')) fromPointer=true;
+      auto=false;demoTour=false;
+      fn();
+    };
+    if(window.PointerEvent) el.addEventListener('pointerdown',go,{passive:false});
+    else el.addEventListener('touchstart',go,{passive:false});
+    el.addEventListener('click',go);
+  }
+  bindAct(document.getElementById('btnDash'),()=>tryDash());
+  bindAct(document.getElementById('btnHeal'),()=>tryHeal());
+  bindAct(document.getElementById('btnPause'),()=>{if(mode==='play'){paused=!paused;showRoomTag(paused?'PAUSA':'');}});
   window.addEventListener('keydown',e=>{
     keys[e.code]=true;
     if(e.code==='KeyC'||e.code==='ShiftLeft')tryDash();
@@ -2930,13 +3002,15 @@ async function boot(){
     paused(){return !!paused;},
     shells(){return shells;},
     kits(){return kits;},
-    sticks(){return {move:{dx:sticks.move.dx,dy:sticks.move.dy,id:sticks.move.id},aim:{dx:sticks.aim.dx,dy:sticks.aim.dy,id:sticks.aim.id}};}
+    sticks(){return {move:{dx:sticks.move.dx,dy:sticks.move.dy,id:sticks.move.id},aim:{dx:sticks.aim.dx,dy:sticks.aim.dy,id:sticks.aim.id}};},
+    doors(){return doors.map(d=>({id:d.id,open:!!d.open,locked:!!d.locked,side:!!d.side,x:d.x,y:d.y,w:d.w,h:d.h,dist:player?doorClearance(d,player.x,player.y):null}));},
+    prompt(){const el=document.getElementById('prompt');return el?{text:el.textContent,show:el.classList.contains('show'),locked:el.classList.contains('locked')}:null;},
+    setPos(x,y){if(!player)return; if(x!=null)player.x=x; if(y!=null)player.y=y; return {x:player.x,y:player.y};}
   };
 }
 
 boot().catch(err=>{console.error(err);const el=document.getElementById('fps');if(el){el.classList.add('show');el.textContent='Errore: '+(err&&err.message||err);}});
 })();
-
 </script>
 </body>
 </html>

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <title>Assalto Zombi — Horror</title>
+  <meta http-equiv="refresh" content="0;url=horror/">
+  <link rel="canonical" href="https://astu83.github.io/assalto-zombi/horror/">
+  <meta name="robots" content="noindex">
+  <script>
+    (function () {
+      var dest = "horror/" + location.search + location.hash;
+      var meta = document.querySelector('meta[http-equiv="refresh"]');
+      if (meta) meta.setAttribute("content", "0;url=" + dest);
+      location.replace(dest);
+    })();
+  </script>
+</head>
+<body>
+  <p>Reindirizzamento a <a id="az-redirect" href="horror/">horror/</a>…</p>
+  <script>
+    document.getElementById("az-redirect").href = "horror/" + location.search + location.hash;
+  </script>
+</body>
+</html>

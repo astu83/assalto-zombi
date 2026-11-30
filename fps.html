@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <title>Assalto Zombi — Ospedale di Popelivka</title>
+  <meta http-equiv="refresh" content="0;url=fps/">
+  <link rel="canonical" href="https://astu83.github.io/assalto-zombi/fps/">
+  <meta name="robots" content="noindex">
+  <script>
+    (function () {
+      var dest = "fps/" + location.search + location.hash;
+      var meta = document.querySelector('meta[http-equiv="refresh"]');
+      if (meta) meta.setAttribute("content", "0;url=" + dest);
+      location.replace(dest);
+    })();
+  </script>
+</head>
+<body>
+  <p>Reindirizzamento a <a id="az-redirect" href="fps/">fps/</a>…</p>
+  <script>
+    document.getElementById("az-redirect").href = "fps/" + location.search + location.hash;
+  </script>
+</body>
+</html>
